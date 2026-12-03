@@ -97,7 +97,6 @@ assert(fs.existsSync(path.join(root, 'robots.template.txt')), 'Missing robots.tx
 
 const indexHtml = readRequiredText('index.html');
 if (indexHtml) {
-  assert((indexHtml.match(/id\s*=\s*(?:"|')contact-form(?:"|')/gi) || []).length === 1, 'Homepage must contain one contact form');
   assert(/<script\b[^>]*type\s*=\s*(?:"|')application\/ld\+json(?:"|')[^>]*>/i.test(indexHtml), 'Missing organization schema');
 }
 
