@@ -221,6 +221,21 @@
       return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
     }
 
+    // Accounts that signed in on the new system store "v2$<iterations>$<salt>$<hash>"
+    // (salted, iterated HMAC-SHA256, see hashPasswordV2_ in Code.gs).
+    async function matchesV2(password, stored) {
+      const parts = String(stored || '').split('$');
+      if (parts[0] !== 'v2' || parts.length !== 4) return false;
+      const iterations = parseInt(parts[1], 10);
+      if (!(iterations > 0 && iterations <= 100000)) return false;
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey('raw', enc.encode(parts[2]), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      let value = await crypto.subtle.sign('HMAC', key, enc.encode(password));
+      for (let i = 1; i < iterations; i++) value = await crypto.subtle.sign('HMAC', key, value);
+      const hex = Array.from(new Uint8Array(value)).map(b => b.toString(16).padStart(2, '0')).join('');
+      return hex === parts[3].toLowerCase();
+    }
+
     function readCachedUsers() {
       try {
         const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.users) || '[]');
@@ -295,12 +310,17 @@
           btn.disabled = false; setLoginLabel('Sign in'); return;
         }
 
-        const user = users.find(u =>
+        const candidates = users.filter(u =>
           u && String(u.username || '') === username &&
-          (u.password === hashedPw || u.password === password) &&
           (!u.status || String(u.status).toLowerCase() === 'active') &&
           String(u.role || '').trim()
         );
+        let user = candidates.find(u => u.password === hashedPw || u.password === password);
+        if (!user) {
+          for (const u of candidates) {
+            if (await matchesV2(password, u.password)) { user = u; break; }
+          }
+        }
 
         if (!user) {
           showLoginError('Invalid username or password.');
